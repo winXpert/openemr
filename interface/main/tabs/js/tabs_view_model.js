@@ -21,7 +21,7 @@ function tabStatus(title,url,name,loading_label,closable,visible,locked)
     self.spinner=ko.observable("fa-spin");
     self.url=ko.observable(url);
     self.name=ko.observable(name);
-    self.loading_text=ko.observable(loading_label + "...");
+    self.loading_text=ko.observable((loading_label || xl("Loading")) + "...");
     self.loading_text_status = ko.observable(true);
     self.title.subscribe(function() {
         self.loading_text_status(false);

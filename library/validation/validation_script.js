@@ -140,12 +140,19 @@ window.OeFormValidation = (function(window) {
 
             //In case there were errors they are displayed with this functionn
             function showErrors(form, errors) {
-
+                var firstInvalid = null;
                 for (var key in errors) {
                     element = $('[name="'+ key + '"]');
                     if (Object.prototype.hasOwnProperty.call(errors, key)) {
                         appendError(element, key, errors[key][0])
+                        if (!firstInvalid && element.length) {
+                            firstInvalid = element.first();
+                        }
                     }
+                }
+                if (firstInvalid) {
+                    firstInvalid[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    firstInvalid.trigger('focus');
                 }
             }
             /**

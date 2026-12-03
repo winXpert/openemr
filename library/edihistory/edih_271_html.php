@@ -370,8 +370,9 @@ function edih_271_transaction_html($obj271, $bht03): string
                 $eb11 = (isset($sar[11]) && $sar[11]) ? $cd271->get_271_code('EB11', $sar[11]) : '';    // authorization required?
                 $eb12 = (isset($sar[12]) && $sar[12]) ? $cd271->get_271_code('EB12', $sar[12]) : '';    // in network?
                 $eb13 = "";
-                if (isset($sar[13]) && strpos($sar[13], (string) $ds)) {                                     // composite procedure ID
-                    $eb13ar = explode($ds, $sar[13]);
+                $eb13Value = $sar[13] ?? '';
+                if ($eb13Value !== '' && strpos($eb13Value, (string) $ds) !== false) {                    // composite procedure ID
+                    $eb13ar = explode($ds, $eb13Value);
                     reset($eb13ar);
                     foreach ($eb13ar as $k => $v) {
                         if ($k == 0) {
@@ -381,7 +382,7 @@ function edih_271_transaction_html($obj271, $bht03): string
                         }
                     }
                 } else {
-                    $eb13 = ($sar[13]) ? "<em>Procedure</em> " . text($eb13) : "";
+                    $eb13 = ($eb13Value !== '') ? "<em>Procedure</em> " . text($eb13Value) : "";
                 }
 
                 $eb14 = "";

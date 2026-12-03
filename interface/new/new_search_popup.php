@@ -241,10 +241,10 @@ $simpleSearch = $_GET['simple_search'] ?? null;
         </table>
         <div style="text-align: center;">
             <?php if ($pubpid_matched) { ?>
-                <input class='btn btn-primary' type='button' value='<?php echo xla('Cancel'); ?>' onclick='dlgclose();' />
+                <input class='btn btn-primary' type='button' value='<?php echo xla('Cancel'); ?>' onclick='dlgclose("srcCancelSave", false);' />
             <?php } else { ?>
                 <button id='confirmCreate' class='btn btn-primary my-1' type='button' value='true' onclick='dlgclose("srcConfirmSave", false);'><?php echo xla('Confirm Create New Patient'); ?></button>
-                <button class='btn btn-primary my-1' type='button' value='Cancel' onclick='dlgclose();'><?php echo xla('Cancel'); ?></button>
+                <button class='btn btn-primary my-1' type='button' value='Cancel' onclick='dlgclose("srcCancelSave", false);'><?php echo xla('Cancel'); ?></button>
             <?php } ?>
         </div>
 <script>

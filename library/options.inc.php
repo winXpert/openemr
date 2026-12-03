@@ -168,7 +168,7 @@ function generate_select_list(
     $attributes['class'] = (!empty($class)) ? "form-control " . attr($class) : "form-control";
 
     if ($onchange) {
-        $attributes['onchange'] = $onchange;
+        $attributes['onchange'] = attr($onchange);
     }
 
     if ($custom_attributes != null && is_array($custom_attributes)) {
@@ -1756,12 +1756,14 @@ function generate_print_field($frow, $currvalue, $value_allowed = true): void
                 );
             }
 
-            $tmp = xl_list_label($lrow['title']);
+            $title = is_array($lrow) ? ($lrow['title'] ?? '') : '';
+            $tmp = is_string($title) ? xl_list_label($title) : '';
             if ($lrow == 0 && !empty($backup_list)) {
                   // since primary list did not map, try to map to backup list
                   $lrow = sqlQuery("SELECT title FROM list_options " .
                     "WHERE list_id = ? AND option_id = ?", [$backup_list,$currvalue]);
-                    $tmp = xl_list_label($lrow['title']);
+                    $backupTitle = is_array($lrow) ? ($lrow['title'] ?? '') : '';
+                    $tmp = is_string($backupTitle) ? xl_list_label($backupTitle) : '';
             }
 
             if (empty($tmp)) {

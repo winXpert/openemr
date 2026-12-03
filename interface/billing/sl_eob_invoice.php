@@ -36,6 +36,11 @@ if (!AclMain::aclCheckCore('acct', 'eob', '', 'write')) {
     AccessDeniedHelper::denyWithTemplate("ACL check failed for acct/eob: EOB Posting - Invoice", xl("EOB Posting - Invoice"));
 }
 
+$session = SessionWrapperFactory::getInstance()->getActiveSession();
+if (!empty($_POST['form_save'])) {
+    CsrfUtils::checkCsrfInput(INPUT_POST, dieOnFail: true);
+}
+
 $srcDir = OEGlobalsBag::getInstance()->getSrcDir();
 
 $debug = 0; // set to 1 for debugging mode
@@ -61,6 +66,7 @@ $info_msg = "";
     <script>
 
         const adjDisable = <?php echo js_escape($posting_adj_disable); ?>;
+        let savePending = false;
         // An insurance radio button is selected.
         function setins(istr) {
             return true;
@@ -100,6 +106,10 @@ $info_msg = "";
 
         // Onsubmit handler.  A good excuse to write some JavaScript.
         function validate(f) {
+            if (savePending) {
+                return false;
+            }
+
             let delcount = 0;
             let allempty = true;
 
@@ -171,6 +181,11 @@ $info_msg = "";
                     ' ' + <?php echo xlj('This action will be logged'); ?> + '!')
                 ) return false;
             }
+
+            savePending = true;
+            f.setAttribute('aria-busy', 'true');
+            document.getElementById('eob-save-spinner').hidden = false;
+            document.getElementById('eob-save-label').textContent = <?php echo xlj('Saving...'); ?>;
             return true;
         }
 
@@ -294,11 +309,21 @@ if (preg_match('/^Ins(\d)/i', ($_POST['form_insurance'] ?? ''), $matches)) {
     $payer_type = $matches[1];
 }
 
-$session = SessionWrapperFactory::getInstance()->getActiveSession();
+$adjustmentReasons = [];
+$ores = sqlStatement(
+    "SELECT option_id, option_value, title, is_default FROM list_options " .
+    "WHERE list_id = 'adjreason' AND activity = 1 ORDER BY seq, title"
+);
+while ($orow = sqlFetchArray($ores)) {
+    $adjustmentReasons[(string) $orow['option_id']] = [
+        'option_value' => $orow['option_value'],
+        'title' => $orow['title'],
+        'is_default' => $orow['is_default'],
+    ];
+}
+
 if (!empty($_POST['form_save']) || !empty($_POST['form_cancel']) || !empty($_POST['isLastClosed']) || !empty($_POST['enc_billing_note'])) {
     if (!empty($_POST['form_save'])) {
-        CsrfUtils::checkCsrfInput(INPUT_POST, dieOnFail: true);
-
         if ($debug) {
             echo "<p><b>" . xlt("This module is in test mode. The database will not be changed.") . "</b><p>\n";
         }
@@ -343,7 +368,7 @@ if (!empty($_POST['form_save']) || !empty($_POST['form_cancel']) || !empty($_POS
 // 5 = Comment
             $reason_type = '1';
             if ($reason) {
-                $tmp = sqlQuery("SELECT option_value FROM list_options WHERE list_id = 'adjreason' AND activity = 1 AND option_id = ?", [$reason]);
+                $tmp = $adjustmentReasons[$reason] ?? [];
                 if (empty($tmp['option_value'])) {
 // This should not happen but if it does, apply old logic.
                     if (preg_match("/To copay/", (string) $reason)) {
@@ -749,14 +774,12 @@ $bnrow = sqlQuery("select billing_note from form_encounter where pid = ? AND enc
                                         <?php
                                         // Adjustment reasons are now taken from the list_options table.
                                         echo "    <option value=''></option>\n";
-                                        $ores = sqlStatement("SELECT option_id, title, is_default FROM list_options " .
-                                            "WHERE list_id = 'adjreason' AND activity = 1 ORDER BY seq, title");
-                                        while ($orow = sqlFetchArray($ores)) {
-                                            echo "    <option value='" . attr($orow['option_id']) . "'";
-                                            if ($orow['is_default']) {
+                                        foreach ($adjustmentReasons as $optionId => $option) {
+                                            echo "    <option value='" . attr($optionId) . "'";
+                                            if ($option['is_default']) {
                                                 echo " selected";
                                             }
-                                            echo ">" . text($orow['title']) . "</option>\n";
+                                            echo ">" . text($option['title']) . "</option>\n";
                                         }
                                         ?>
                                     </select>
@@ -781,7 +804,10 @@ $bnrow = sqlQuery("select billing_note from form_encounter where pid = ? AND enc
                         <!--<button type='submit' class="btn btn-primary btn-save" name='form_save' id="btn-save-stay"
                             onclick="this.value='1';"><?php /*echo xlt("Save Current"); */?></button>-->
                         <button type='submit' class="btn btn-primary btn-save" name='form_save' id="btn-save"
-                            onclick="this.value='2';"><?php echo xlt("Save"); ?></button>
+                            onclick="this.value='2';">
+                            <span id="eob-save-spinner" class="spinner-border spinner-border-sm mr-1" role="status" aria-hidden="true" hidden></span>
+                            <span id="eob-save-label"><?php echo xlt("Save"); ?></span>
+                        </button>
                         <button type='button' class="btn btn-secondary btn-cancel" name='form_cancel'
                             id="btn-cancel" onclick='doClose()'><?php echo xlt("Close"); ?></button>
                     </div>

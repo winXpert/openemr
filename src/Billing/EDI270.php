@@ -47,7 +47,7 @@ class EDI270
     {
     }
 
-    public static function createISA($row, $X12info, $segTer, $compEleSep): string
+    public static function createISA($row, $X12info, $segTer, $compEleSep, ?string $controlNumber = null): string
     {
         $ISA = [];
         $ISA[0] = "ISA"; // Interchange Control Header Segment ID
@@ -59,17 +59,17 @@ class EDI270
         //   '00' No Security Information Present
         //   (No Meaningful Information in I04)
         $ISA[4] = str_pad("", 10, " ");         // Security Information
-        $ISA[5] = str_pad((string) $X12info['x12_isa05'], 2, " ");              // Interchange ID Qualifier
-        $ISA[6] = str_pad((string) $X12info['x12_sender_id'], 15, " ");      // INTERCHANGE SENDER ID
-        $ISA[7] = str_pad((string) $X12info['x12_isa07'], 2, " ");              // Interchange ID Qualifier
-        $ISA[8] = str_pad((string) $X12info['x12_receiver_id'], 15, " ");      // INTERCHANGE RECEIVER ID
+        $ISA[5] = str_pad((string) ($X12info['x12_isa05'] ?? ''), 2, " ");              // Interchange ID Qualifier
+        $ISA[6] = str_pad((string) ($X12info['x12_sender_id'] ?? ''), 15, " ");      // INTERCHANGE SENDER ID
+        $ISA[7] = str_pad((string) ($X12info['x12_isa07'] ?? ''), 2, " ");              // Interchange ID Qualifier
+        $ISA[8] = str_pad((string) ($X12info['x12_receiver_id'] ?? ''), 15, " ");      // INTERCHANGE RECEIVER ID
         $ISA[9] = str_pad(date('ymd'), 6, " ");       // Interchange Date (YYMMDD)
         $ISA[10] = str_pad(date('Hi'), 4, " ");       // Interchange Time (HHMM)
         $ISA[11] = "^";                                 // Interchange Control Standards Identifier
         $ISA[12] = str_pad("00501", 5, " ");          // Interchange Control Version Number
-        $ISA[13] = BillingClaimBatchControlNumber::getIsa13();      // INTERCHANGE CONTROL NUMBER
-        $ISA[14] = str_pad((string) $X12info['x12_isa14'], 1, " ");              // Acknowledgment Request [0= not requested, 1= requested]
-        $ISA[15] = str_pad((string) $X12info['x12_isa15'], 1, " ");                 // Usage Indicator [ P = Production Data, T = Test Data ]
+        $ISA[13] = $controlNumber ?? BillingClaimBatchControlNumber::getIsa13();      // INTERCHANGE CONTROL NUMBER
+        $ISA[14] = str_pad((string) ($X12info['x12_isa14'] ?? ''), 1, " ");              // Acknowledgment Request [0= not requested, 1= requested]
+        $ISA[15] = str_pad((string) ($X12info['x12_isa15'] ?? ''), 1, " ");                 // Usage Indicator [ P = Production Data, T = Test Data ]
         $ISA['Created'] = implode('*', $ISA);       // Data Element Separator
         $ISA['Created'] .= "*";
         $ISA['Created'] = $ISA ['Created'] . $compEleSep . $segTer;
@@ -78,16 +78,16 @@ class EDI270
     }
 
 // GS Segment  - EDI-270 format
-    public static function createGS($row, $X12info, $segTer, $compEleSep): string
+    public static function createGS($row, $X12info, $segTer, $compEleSep, ?string $controlNumber = null): string
     {
         $GS = [];
         $GS[0] = "GS";                      // Functional Group Header Segment ID
         $GS[1] = "HS";                      // Functional ID Code [ HS = Eligibility, Coverage or Benefit Inquiry (270) ]
-        $GS[2] = $X12info['x12_sender_id'];              // Application Sender's ID
-        $GS[3] = $X12info['x12_receiver_id'];              // Application Receiver's ID
+        $GS[2] = $X12info['x12_sender_id'] ?? '';              // Application Sender's ID
+        $GS[3] = $X12info['x12_receiver_id'] ?? '';              // Application Receiver's ID
         $GS[4] = date('Ymd');               // Date [CCYYMMDD]
         $GS[5] = date('His');               // Time [HHMM] Group Creation Time
-        $GS[6] = BillingClaimBatchControlNumber::getGs06(); // Group Control Number No zeros for 5010
+        $GS[6] = $controlNumber ?? BillingClaimBatchControlNumber::getGs06(); // Group Control Number No zeros for 5010
         $GS[7] = "X";                   // Responsible Agency Code Accredited Standards Committee X12 ]
         $GS[8] = "005010X279A1";            // Version Release / Industry[ Identifier Code Query 005010X279A1
         $GS['Created'] = implode('*', $GS);         // Data Element Separator
@@ -158,44 +158,45 @@ class EDI270
         if ($nm1Cast == 'PR') {
             $NM1[1] = "PR";                         // Entity ID Code - Payer [PR Payer]
             $NM1[2] = "2";                      // Entity Type - Non-Person
-            $NM1[3] = $row["payer_name"];       // Organizational Name
+            $NM1[3] = $row["payer_name"] ?? '';       // Organizational Name
             $NM1[4] = "";                       // Data Element not required.
             $NM1[5] = "";                       // Data Element not required.
             $NM1[6] = "";                       // Data Element not required.
             $NM1[7] = "";                       // Data Element not required.
             $NM1[8] = "PI";                     // 5010 no longer uses "46"
-            $payerId = OEGlobalsBag::getInstance()->getBoolean('enable_eligibility_requests') ? $row['eligibility_id'] : $row['cms_id'];
+            $payerId = OEGlobalsBag::getInstance()->getBoolean('enable_eligibility_requests') ?
+                ($row['eligibility_id'] ?? '') : ($row['cms_id'] ?? '');
             $NM1[9] = $payerId; // Application Sender's ID
         } elseif ($nm1Cast == 'FA') {
             $NM1[1] = "FA";                     // Entity ID Code - Facility [FA Facility]
             $NM1[2] = "2";                      // Entity Type - Non-Person
-            $NM1[3] = $row['facility_name'];            // Organizational Name
+            $NM1[3] = $row['facility_name'] ?? '';            // Organizational Name
             $NM1[4] = "";           // Data Element not required.
             $NM1[5] = "";           // Data Element not required.
             $NM1[6] = "";                       // Data Element not required.
             $NM1[7] = "";                       // Data Element not required.
             $NM1[8] = "FI";
-            $NM1[9] = $row['facility_npi'];
+            $NM1[9] = $row['facility_npi'] ?? '';
         } elseif ($nm1Cast == '1P') {
             $NM1[1] = "1P";                     // Entity ID Code - Provider
             $NM1[2] = "2";                      // Entity Type - Non-Person
-            $NM1[3] = $row['facility_name'];   // Organizational Name
+            $NM1[3] = $row['facility_name'] ?? '';   // Organizational Name
             $NM1[4] = "";   // Data Element not required.
             $NM1[5] = "";                       // Data Element not required.
             $NM1[6] = "";                       // Data Element not required.
             $NM1[7] = "";                       // Data Element not required.
             $NM1[8] = "XX";
-            $NM1[9] = $row['provider_npi'];
+            $NM1[9] = $row['provider_npi'] ?? '';
         } elseif ($nm1Cast == 'IL') {
             $NM1[1] = "IL";                         // Insured or Subscriber
             $NM1[2] = "1";                      // Entity Type - Person
-            $NM1[3] = $row['lname'];                // last Name
-            $NM1[4] = $row['fname'];                // first Name
-            $NM1[5] = $row['mname'];                // middle Name
+            $NM1[3] = $row['lname'] ?? '';                // last Name
+            $NM1[4] = $row['fname'] ?? '';                // first Name
+            $NM1[5] = $row['mname'] ?? '';                // middle Name
             $NM1[6] = "";                       // data element
             $NM1[7] = "";                       // data element
             $NM1[8] = "MI";                     // Identification Code Qualifier
-            $NM1[9] = $row['policy_number'];    // Identification Code
+            $NM1[9] = $row['policy_number'] ?? '';    // Identification Code
         }
         $NM1['Created'] = implode('*', $NM1);               // Data Element Separator
         $NM1['Created'] .= $segTer;
@@ -209,10 +210,10 @@ class EDI270
         $REF[0] = "REF";                            // Subscriber Additional Identification    does not want this for anything
         if ($ref == '1P') {
             $REF[1] = "4A";                         // Reference Identification Qualifier
-            $REF[2] = $row['provider_pin'];         // Provider Pin.
+            $REF[2] = $row['provider_pin'] ?? '';         // Provider Pin.
         } else {
             $REF[1] = "EJ";                         // 'EJ' for Patient Account Number     does not want this for patient
-            $REF[2] = $row['pid'];                  // Patient Account No.
+            $REF[2] = $row['pid'] ?? '';                  // Patient Account No.
         }
         $REF['Created'] = implode('*', $REF);  // Data Element Separator
         $REF['Created'] .= $segTer;
@@ -239,8 +240,9 @@ class EDI270
         $DMG = [];
         $DMG[0] = "DMG";                            // Date or Time or Period Segment ID
         $DMG[1] = "D8";                             // Date Format Qualifier - (D8 means CCYYMMDD)
-        $DMG[2] = $row['dob'];                      // Subscriber's Birth date
-        $DMG[3] = strtoupper((string) $row['sex'][0]);
+        $DMG[2] = $row['dob'] ?? '';                      // Subscriber's Birth date
+        $sex = (string) ($row['sex'] ?? '');
+        $DMG[3] = $sex === '' ? '' : strtoupper($sex[0]);
         $DMG['Created'] = implode('*', $DMG);  // Data Element Separator
         $DMG['Created'] .= $segTer;
         return trim($DMG['Created']);
@@ -254,9 +256,9 @@ class EDI270
         $DTP[1] = $qual;                            // Qualifier - Date of Service
         $DTP[2] = "D8";                             // Date Format Qualifier - (D8 means CCYYMMDD)
         if ($qual == '102') {
-            $DTP[3] = $row['date'];                 // Ins effective Date
+            $DTP[3] = $row['date'] ?? '';           // Ins effective Date
         } else {
-            $dtp_date = match ($X12info['x12_dtp03']) {
+            $dtp_date = match ($X12info['x12_dtp03'] ?? '') {
                 'A' => !empty($row['pc_eventDate']) && $row['pc_eventDate'] > '20010101' ? $row['pc_eventDate'] : date("Ymd"),
                 'E' => !empty($row['date']) && $row['date'] > '20010101' ? $row['date'] : date("Ymd"),
                 default => date("Ymd"),
@@ -292,24 +294,24 @@ class EDI270
     }
 
 // GE Segment - EDI-270 format
-    public static function createGE($row, $X12info, $segTer, $compEleSep): string
+    public static function createGE($row, $X12info, $segTer, $compEleSep, ?string $controlNumber = null): string
     {
         $GE = [];
         $GE[0] = "GE";                          // Functional Group Trailer Segment ID
         $GE[1] = "1";                           // Number of included Transaction Sets
-        $GE[2] = "2";                           // Group Control Number
+        $GE[2] = $controlNumber ?? "2";         // Group Control Number
         $GE['Created'] = implode('*', $GE); // Data Element Separator
         $GE['Created'] .= $segTer;
         return trim($GE['Created']);
     }
 
 // IEA Segment - EDI-270 format
-    public static function createIEA($row, $X12info, $segTer, $compEleSep): string
+    public static function createIEA($row, $X12info, $segTer, $compEleSep, ?string $controlNumber = null): string
     {
         $IEA = [];
         $IEA[0] = "IEA";                        // Interchange Control Trailer Segment ID
         $IEA[1] = "1";                          // Number of included Functional Groups
-        $IEA[2] = "000000001";                  // Interchange Control Number
+        $IEA[2] = $controlNumber ?? "000000001"; // Interchange Control Number
         $IEA['Created'] = implode('*', $IEA);
         $IEA['Created'] .= $segTer;
         return trim($IEA['Created']);
@@ -324,6 +326,81 @@ class EDI270
         };
     }
 
+    public static function validate270Rows(array $rows, $X12info, bool $realTime = false): array
+    {
+        if (!is_array($X12info) || empty($X12info['id'])) {
+            return [xlt("Error") . ": " . xlt("Missing or invalid X12 partner")];
+        }
+
+        $requiredPartnerFields = [
+            'x12_isa05',
+            'x12_sender_id',
+            'x12_isa07',
+            'x12_receiver_id',
+            'x12_isa14',
+            'x12_isa15',
+        ];
+        if ($realTime) {
+            $requiredPartnerFields = array_merge($requiredPartnerFields, [
+                'x12_eligibility_endpoint',
+                'x12_sftp_login',
+                'x12_sftp_pass',
+            ]);
+        }
+
+        $errors = [];
+        foreach ($requiredPartnerFields as $field) {
+            $value = $X12info[$field] ?? null;
+            if (!is_scalar($value) || trim((string) $value) === '') {
+                $errors[] = xlt("Error") . ": " . xlt("Missing required X12 partner setting") . ": " . $field;
+            }
+        }
+
+        $payerIdField = OEGlobalsBag::getInstance()->getBoolean('enable_eligibility_requests') ?
+            'eligibility_id' : 'cms_id';
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                $errors[] = xlt("Error") . ": " . xlt("Invalid eligibility row");
+                continue;
+            }
+
+            $requiredRowFields = [
+                'providerID',
+                'provider_npi',
+                'payer_name',
+                'facility_name',
+                $payerIdField,
+                'policy_number',
+                'pid',
+                'lname',
+                'fname',
+                'dob',
+            ];
+            if ($realTime) {
+                $requiredRowFields[] = 'subscriber_dob';
+            }
+
+            foreach ($requiredRowFields as $field) {
+                $value = $row[$field] ?? null;
+                $hasValue = is_scalar($value) && trim((string) $value) !== '';
+                if (in_array($field, ['providerID', 'pid'], true)) {
+                    $hasValue = $hasValue && ctype_digit((string) $value) && (int) $value > 0;
+                }
+                if (!$hasValue) {
+                    $errors[] = xlt("Error") . ": " . xlt("Missing required eligibility data") . ": " . $field;
+                }
+            }
+
+            foreach (['dob', 'subscriber_dob'] as $dateField) {
+                if (isset($row[$dateField]) && !preg_match('/^\d{8}$/', (string) $row[$dateField])) {
+                    $errors[] = xlt("Error") . ": " . xlt("Invalid eligibility date") . ": " . $dateField;
+                }
+            }
+        }
+
+        return array_values(array_unique($errors));
+    }
+
 // EDI-270 Batch file Generation
     public static function printElig($res, $X12info, $segTer, $compEleSep)
     {
@@ -334,12 +411,14 @@ class EDI270
         $rowCount = 0;
         $trcNo = 1234501;
         $refiden = 5432101;
+        $isaControlNumber = BillingClaimBatchControlNumber::getIsa13();
+        $gsControlNumber = BillingClaimBatchControlNumber::getGs06();
         foreach ($res as $row) {
             if ($nHlCounter == 1) {
                 // create ISA
-                $PATEDI = self::createISA($row, $X12info, $segTer, $compEleSep);
+                $PATEDI = self::createISA($row, $X12info, $segTer, $compEleSep, $isaControlNumber);
                 // create GS
-                $PATEDI .= self::createGS($row, $X12info, $segTer, $compEleSep);
+                $PATEDI .= self::createGS($row, $X12info, $segTer, $compEleSep, $gsControlNumber);
                 // create ST
                 $PATEDI .= self::createST($row, $X12info, $segTer, $compEleSep);
                 // create BHT
@@ -369,8 +448,8 @@ class EDI270
             if ($rowCount == count($res)) {
                 $segmentcount += 1;
                 $PATEDI .= self::createSE($row, $segmentcount, $X12info, $segTer, $compEleSep);
-                $PATEDI .= self::createGE($row, $X12info, $segTer, $compEleSep);
-                $PATEDI .= self::createIEA($row, $X12info, $segTer, $compEleSep);
+                $PATEDI .= self::createGE($row, $X12info, $segTer, $compEleSep, $gsControlNumber);
+                $PATEDI .= self::createIEA($row, $X12info, $segTer, $compEleSep, $isaControlNumber);
             }
         }
         echo $PATEDI;
@@ -447,27 +526,28 @@ class EDI270
         } else {
             return false;
         }
+        if ($totalCount === 0) {
+            return 0;
+        }
+
+        if (!is_array($X12info) || empty($X12info['id'])) {
+            $firstRow = reset($res);
+            $partnerId = is_array($firstRow) ? (int) ($firstRow['partner'] ?? 0) : 0;
+            $X12info = $partnerId > 0 ? self::getX12Partner($partnerId) : [];
+        }
+        $validationErrors = self::validate270Rows($res, $X12info, true);
+        if ($validationErrors) {
+            return implode("\n", $validationErrors) . "\n";
+        }
+
         $down_accum = $log = $error_accum = '';
         foreach ($res as $row) {
-            if (!$X12info) {
-                $X12info = self::getX12Partner($row['partner']);
-            }
-            if ($row['providerID'] === 0 || !$row['provider_npi']) {
-                $error_accum .= xlt("Error") . ": " . xlt("Provider Missing NPI or Provider not selected in choices") . "\n";
-            }
-            if (!$row['eligibility_id']) {
-                $error_accum .= xlt("Error") . ": " . xlt("Missing Insurance Payer Id") . "\n";
-            }
-            if (!$row['policy_number'] || !$row['subscriber_dob']) {
-                $error_accum .= xlt("Error") . ": " . xlt("Missing Subscriber Policy Number or DOB") . "\n";
-            }
-            if (!empty($error_accum)) {
-                return $error_accum;
-            }
+            $isaControlNumber = BillingClaimBatchControlNumber::getIsa13();
+            $gsControlNumber = BillingClaimBatchControlNumber::getGs06();
             // create ISA
-            $PATEDI = self::createISA($row, $X12info, $segTer, $compEleSep);
+            $PATEDI = self::createISA($row, $X12info, $segTer, $compEleSep, $isaControlNumber);
             // create GS
-            $PATEDI .= self::createGS($row, $X12info, $segTer, $compEleSep);
+            $PATEDI .= self::createGS($row, $X12info, $segTer, $compEleSep, $gsControlNumber);
             // create ST
             $PATEDI .= self::createST($row, $X12info, $segTer, $compEleSep);
             // create BHT
@@ -490,8 +570,8 @@ class EDI270
             $PATEDI .= self::createEQ($row, $X12info, $segTer, $compEleSep);
             // the end
             $PATEDI .= self::createSE($row, 13, $X12info, $segTer, $compEleSep);
-            $PATEDI .= self::createGE($row, $X12info, $segTer, $compEleSep);
-            $PATEDI .= self::createIEA($row, $X12info, $segTer, $compEleSep);
+            $PATEDI .= self::createGE($row, $X12info, $segTer, $compEleSep, $gsControlNumber);
+            $PATEDI .= self::createIEA($row, $X12info, $segTer, $compEleSep, $isaControlNumber);
             // make request
             $result = self::requestEligibility($X12info['id'], $PATEDI);
             $rowCount++;
@@ -551,12 +631,12 @@ class EDI270
 HTML;
 
         $imgBase = attr(OEGlobalsBag::getInstance()->getKernel()->getImagesRelative());
-        $deleteTitle = xla('Delete Row');
+        $deleteTitle = xla('Exclude row from this report');
         foreach ($res as $row) {
             $i += 1;
             $policyNumber = (string) $row['policy_number'];
             $policyNumberDisplay = text($policyNumber);
-            $trId = $i . '_' . $policyNumber;
+            $trId = (string) $row['pc_eid'];
             $trIdAttr = attr('PR' . $trId);
             $trIdJs = attr_js($trId);
             $facilityName = text($row['facility_name']);
@@ -723,7 +803,7 @@ HTML;
                 $benefit['coverage_level'],
                 $benefit['coverage_type'],
                 $benefit['plan_type'],
-                $benefit['plan_desc'],
+                $benefit['plan_desc'] ?? '',
                 $benefit['coverage_period'],
                 $benefit['amount'],
                 $benefit['percent'],
@@ -776,8 +856,14 @@ HTML;
     public static function requestEligibility($partner = '', $x12_270 = '')
     {
         global $X12info;
-        if (((int)$X12info['id'] !== (int)$partner) && (int)$partner > 0) {
+        if (!is_array($X12info)) {
+            $X12info = [];
+        }
+        if (((int) ($X12info['id'] ?? 0) !== (int)$partner) && (int)$partner > 0) {
             $X12info = self::getX12Partner($partner);
+        }
+        if (!is_array($X12info) || empty($X12info['id'])) {
+            return "Error:" . xlt("Missing or invalid X12 partner");
         }
 
         $payloadId = "3b8c13f5-11e2-43bf-bc47-737cca04f3fe"; // a default fallback
@@ -790,12 +876,19 @@ HTML;
         $boundary = RandomGenUtils::createUniqueToken(12);
 
         $cryptoGen = ServiceContainer::getCrypto();
-        $rt_password = $cryptoGen->decryptFromDatabase(is_string($X12info['x12_sftp_pass']) ? $X12info['x12_sftp_pass'] : null);
-        $rt_user = $X12info['x12_sftp_login'];
-        $sender_id = $X12info['x12_sender_id'];
-        $receiver_id = $X12info['x12_receiver_id'];
+        $encryptedPassword = $X12info['x12_sftp_pass'] ?? null;
+        if (!is_string($encryptedPassword) || trim($encryptedPassword) === '') {
+            return "Error:" . xlt("Missing real-time X12 partner password");
+        }
+        $rt_password = $cryptoGen->decryptFromDatabase(is_string($encryptedPassword) ? $encryptedPassword : null);
+        $rt_user = $X12info['x12_sftp_login'] ?? '';
+        $sender_id = $X12info['x12_sender_id'] ?? '';
+        $receiver_id = $X12info['x12_receiver_id'] ?? '';
         $now_date = date("Y-m-d\TH:i:s\Z");
-        $url = $X12info['x12_eligibility_endpoint'];
+        $url = $X12info['x12_eligibility_endpoint'] ?? '';
+        if (trim((string) $url) === '' || trim((string) $rt_user) === '' || trim((string) $sender_id) === '' || trim((string) $receiver_id) === '') {
+            return "Error:" . xlt("Missing required real-time X12 partner settings");
+        }
         $multipart_form = [
             [
                 'name' => 'PayloadType',
@@ -851,10 +944,10 @@ HTML;
         // send the request
         $response = (new Client())->request('POST', $url, $params);
 
-        $formBody = $response->getBody();
-        $contentType = $response->getHeader('Content-Type')[0];
-        $hContentLength = (int)$response->getHeader('Content-Length')[0];
-        $cksum = ($hContentLength - strlen($formBody)) === 0; // validate content size
+        $formBody = (string) $response->getBody();
+        $contentType = $response->getHeaderLine('Content-Type');
+        $contentLength = $response->getHeaderLine('Content-Length');
+        $cksum = $contentLength === '' || (int) $contentLength === strlen($formBody);
         $formData = self::mimeParse($formBody, $contentType);
         // validate the response
         $errors = '';
@@ -864,24 +957,28 @@ HTML;
         if ($response->getStatusCode() !== 200) {
             $errors .= "\nError:" . xlt("Http Error") . ": " . $response->getReasonPhrase() . " : " . $response->getStatusCode();
         }
-        if ($formData['ErrorCode'] != "Success") {
-            $errors .= "\nError:" . $formData['ErrorCode'] . "\n" . $formData['ErrorMessage'];
+        if (($formData['ErrorCode'] ?? '') !== "Success") {
+            $errors .= "\nError:" . ($formData['ErrorCode'] ?? '') . "\n" . ($formData['ErrorMessage'] ?? '');
+        }
+        if (empty($formData['Payload'])) {
+            $errors .= "\nError:" . xlt("X12 partner response did not contain a payload");
         }
         if ($errors) {
-            $errors .= $formData['Payload'] ? "\nError:" . $formData['Payload'] : '';
+            $errors .= !empty($formData['Payload']) ? "\nError:" . $formData['Payload'] : '';
             return $errors;
         }
 
-        return $formData['Payload'];
+        return (string) ($formData['Payload'] ?? '');
     }
 
     public static function mimeParse(string $formBody, $contentType): array
     {
         // Normalize
         $mimeBody = preg_replace('~\r\n?~', "\r\n", $formBody);
-        // Extract boundary from content type
-        [$contentType, $boundaryDirective] = explode(";", trim((string) $contentType));
-        $boundary = trim(explode("=", trim($boundaryDirective))[1], '"');
+        if (!preg_match('/boundary="?([^";]+)"?/i', (string) $contentType, $matches)) {
+            return ['ErrorCode' => '', 'ErrorMessage' => '', 'Payload' => ''];
+        }
+        $boundary = $matches[1];
         $boundary = preg_quote($boundary, '/');
         // Split the body using boundary
         $pattern = "/--" . $boundary . "(--)?\r?\n/";
@@ -907,7 +1004,7 @@ HTML;
                 }
             }
         }
-        return $mimeData;
+        return array_merge(['ErrorCode' => '', 'ErrorMessage' => '', 'Payload' => ''], $mimeData);
     }
 
     public static function getPatientMatch($fn, $ln, $sex, $dob)
@@ -1068,14 +1165,14 @@ HTML;
                             'benefit_type' => $codes->get_271_code("EB01", $elements[1]) ?: $elements[1],
                             'start_date' => '',
                             'end_date' => '',
-                            'coverage_level' => $elements[2] ? $codes->get_271_code("EB02", $elements[2]) : $elements[2],
-                            'coverage_type' => $elements[3] ? $codes->get_271_code("EB03", $elements[3]) : $elements[3],
-                            'plan_type' => $elements[4] ? $codes->get_271_code("EB04", $elements[4]) : $elements[4],
-                            'plan_description' => $elements[5],
-                            'coverage_period' => $elements[6] ? $codes->get_271_code("EB06", $elements[6]) : $elements[6],
-                            'amount' => $elements[7] ? number_format($elements[7], 2, '.', '') : '',
-                            'percent' => $elements[8],
-                            'network_ind' => $elements[12] ? $codes->get_271_code("EB12", $elements[12]) : $elements[12],
+                            'coverage_level' => !empty($elements[2]) ? $codes->get_271_code("EB02", $elements[2]) : ($elements[2] ?? ''),
+                            'coverage_type' => !empty($elements[3]) ? $codes->get_271_code("EB03", $elements[3]) : ($elements[3] ?? ''),
+                            'plan_type' => !empty($elements[4]) ? $codes->get_271_code("EB04", $elements[4]) : ($elements[4] ?? ''),
+                            'plan_desc' => $elements[5] ?? '',
+                            'coverage_period' => !empty($elements[6]) ? $codes->get_271_code("EB06", $elements[6]) : ($elements[6] ?? ''),
+                            'amount' => !empty($elements[7]) ? number_format($elements[7], 2, '.', '') : '',
+                            'percent' => $elements[8] ?? '',
+                            'network_ind' => !empty($elements[12]) ? $codes->get_271_code("EB12", $elements[12]) : ($elements[12] ?? ''),
                             'message' => '' // any MSG segments that may be assoc with this EB.
                         ];
                         $loop['context'] = "EB";

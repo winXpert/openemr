@@ -4,11 +4,8 @@
  * Recorder Tests
  *
  * Covers ar_activity sequence_no allocation through the public recordActivity()
- * seam. getNextSequenceNumber() is private and returns whatever the driver hands
- * back for IFNULL(MAX(sequence_no),0) + 1, so these assertions are only
- * meaningful against a real database. That is why this lives in the services
- * suite: tests/Tests/Unit/PaymentProcessing is routed to phpunit-isolated.xml,
- * which runs without database initialization.
+ * seam. These assertions require a real database transaction, so this test lives
+ * in the services suite rather than phpunit-isolated.xml.
  *
  * @package   OpenEMR
  * @link      https://www.open-emr.org
@@ -33,8 +30,8 @@ class RecorderTest extends TestCase
      * Synthetic ids, well clear of the demo data and the fixture managers.
      *
      * ar_activity declares no foreign keys - PRIMARY KEY (pid, encounter,
-     * sequence_no) and KEY session_id - so no patient, encounter or session rows
-     * need to exist for these inserts to be valid.
+     * sequence_no) and KEY session_id. A patient fixture is required because
+     * Recorder locks the patient row while allocating sequence numbers.
      */
     private const PID = '99990001';
     private const ENC = '99990101';
@@ -48,6 +45,10 @@ class RecorderTest extends TestCase
         $this->recorder = new Recorder();
         // In case a previous run failed partway through.
         $this->removeActivityFixtures();
+        QueryUtils::sqlStatementThrowException(
+            'INSERT INTO patient_data (pid) VALUES (?)',
+            [self::PID],
+        );
     }
 
     protected function tearDown(): void
@@ -214,6 +215,10 @@ class RecorderTest extends TestCase
     {
         QueryUtils::sqlStatementThrowException(
             'DELETE FROM ar_activity WHERE pid = ?',
+            [self::PID],
+        );
+        QueryUtils::sqlStatementThrowException(
+            'DELETE FROM patient_data WHERE pid = ?',
             [self::PID],
         );
     }

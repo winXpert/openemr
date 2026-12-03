@@ -33,8 +33,11 @@
 <script type="text/html" id="tabs-frames">
 
     <!-- ko  foreach: tabs.tabsList -->
-    <div class="frameDisplay" data-bind="visible:visible">
-        <h5 class="text-center position-relative" style="top: 50%;" data-bind="text: loading_text,visible:loading_text_status"></h5>
+    <div class="frameDisplay position-relative" data-bind="visible:visible">
+        <div class="tab-loading-state position-absolute w-100 h-100 bg-light text-center pt-5" data-bind="visible:loading_text_status" role="status" aria-live="polite">
+            <span class="spinner-border text-primary" role="progressbar" aria-hidden="true"></span>
+            <span class="d-block mt-2" data-bind="text: loading_text"></span>
+        </div>
         <iframe data-bind="location: $data, iframeName: $data.name, ">
 
         </iframe>

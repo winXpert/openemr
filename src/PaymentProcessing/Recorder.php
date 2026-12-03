@@ -199,23 +199,35 @@ class Recorder
         });
     }
 
-    // Note: values are stored as `int`s
-    //
-    // Note: even in a default-configured DB transaction, this still has
-    // a potential race condition. It should either be done as a subquery in
-    // the insert, or using a locking read (SELECT...FOR UPDATE may work?)
+    // Note: values are stored as `int`s.
+    // Locking the patient row serializes allocation even when no activity exists.
     private function getNextSequenceNumber(int|string $patientId, int|string $encounterId): int
     {
-        $result = QueryUtils::querySingleRow(<<<'SQL'
-            SELECT IFNULL(MAX(sequence_no),0) + 1 AS increment
+        $patient = QueryUtils::querySingleRow(
+            'SELECT pid FROM patient_data WHERE pid = ? FOR UPDATE',
+            [$patientId],
+        );
+        if (!is_array($patient)) {
+            throw new \RuntimeException('Cannot allocate ar_activity sequence for an unknown patient');
+        }
+
+        $lastActivity = QueryUtils::querySingleRow(<<<'SQL'
+            SELECT sequence_no
             FROM ar_activity
             WHERE pid = ? AND encounter = ?
+            ORDER BY sequence_no DESC
+            LIMIT 1
+            FOR UPDATE
         SQL, [$patientId, $encounterId]);
-        $increment = is_array($result) ? ($result['increment'] ?? null) : null;
-        if (!is_numeric($increment)) {
+        if (!is_array($lastActivity)) {
+            return 1;
+        }
+
+        $lastSequence = $lastActivity['sequence_no'] ?? null;
+        if (!is_numeric($lastSequence)) {
             throw new \RuntimeException('Could not determine next ar_activity sequence number');
         }
-        return (int) $increment;
+        return (int) $lastSequence + 1;
     }
 
     /**

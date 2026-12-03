@@ -322,10 +322,13 @@ use OpenEMR\Core\OEGlobalsBag;
             else if (document.getElementById('Allowed' + RowCount).value === '' && document.getElementById('Payment' + RowCount).value === '' && document.getElementById('AdjAmount' + RowCount).value === '' && document.getElementById('Deductible' + RowCount).value === '' && document.getElementById('Takeback' + RowCount).value === '' && document.getElementById('FollowUp' + RowCount).checked === false) {
             } else {
                 InsPatDropDownValue = document.getElementById('payment_ins' + RowCount).options[document.getElementById('payment_ins' + RowCount).selectedIndex].value;
-                if (PayingEntity == 'patient' && InsPatDropDownValue > 0) {
+                if (PayingEntity !== 'patient' && PayingEntity !== 'insurance') {
+                    alert("<?php echo htmlspecialchars(xl('Select a Paying Entity before posting distributions.'), ENT_QUOTES) ?>");
+                    return false;
+                } else if (PayingEntity == 'patient' && InsPatDropDownValue !== '0') {
                     alert("<?php echo htmlspecialchars(xl('Cannot Post for Insurance.The Paying Entity selected is Patient.'), ENT_QUOTES) ?>");
                     return false;
-                } else if (PayingEntity == 'insurance' && InsPatDropDownValue == 0) {
+                } else if (PayingEntity == 'insurance' && !['1', '2', '3'].includes(InsPatDropDownValue)) {
                     alert("<?php echo htmlspecialchars(xl('Cannot Post for Patient.The Paying Entity selected is Insurance.'), ENT_QUOTES) ?>");
                     return false;
                 }

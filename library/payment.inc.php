@@ -59,6 +59,28 @@ function frontPayment($patient_id, $encounter, $method, $source, $amount1, $amou
 //===============================================================================
 //This section handles the common functions of payment screens.
 //===============================================================================
+function paymentDistributionAccountCode(string $paymentType, string $payerType, bool $isAdjustment = false): string
+{
+    if ($paymentType === 'insurance') {
+        $paymentAccountCodes = [
+            '1' => 'IPP',
+            '2' => 'ISP',
+            '3' => 'ITP',
+        ];
+        if (!isset($paymentAccountCodes[$payerType])) {
+            throw new \InvalidArgumentException('Insurance distributions must target Ins1, Ins2, or Ins3.');
+        }
+
+        return $isAdjustment ? 'IA' : $paymentAccountCodes[$payerType];
+    }
+
+    if ($paymentType === 'patient' && $payerType === '0') {
+        return $isAdjustment ? 'PA' : 'PP';
+    }
+
+    throw new \InvalidArgumentException('Select a paying entity and a matching distribution level.');
+}
+
 function DistributionInsert(int $CountRow, $created_time, $user_id): void
 {
 //Function inserts the distribution.Payment,Adjustment,Deductible,Takeback & Follow up reasons are inserted as separate rows.
@@ -66,24 +88,11 @@ function DistributionInsert(int $CountRow, $created_time, $user_id): void
  //In the screen a drop down of Ins1,Ins2,Ins3,Pat are given.The posting can be done for any level.
     $r = new Recorder();
     $Affected = false;
+    $paymentType = (string) trimPost('type_name');
+    $payerType = (string) trimPost("HiddenIns$CountRow");
     // watch for payments less than $1, thanks @snailwell
     if (!empty($_POST["Payment$CountRow"]) && (floatval($_POST["Payment$CountRow"]) > 0)) {
-        if (trimPost('type_name') == 'insurance') {
-            if (trimPost("HiddenIns$CountRow") == 1) {
-                $AccountCode = "IPP";
-            }
-
-            if (trimPost("HiddenIns$CountRow") == 2) {
-                $AccountCode = "ISP";
-            }
-
-            if (trimPost("HiddenIns$CountRow") == 3) {
-                $AccountCode = "ITP";
-            }
-        } elseif (trimPost('type_name') == 'patient') {
-            $AccountCode = "PP";
-        }
-
+        $accountCode = paymentDistributionAccountCode($paymentType, $payerType);
         $r->recordActivity([
             'patientId' => trimPost('hidden_patient_code'),
             'encounterId' => trimPost("HiddenEncounter$CountRow"),
@@ -96,20 +105,14 @@ function DistributionInsert(int $CountRow, $created_time, $user_id): void
             'payAmount' => trimPost("Payment$CountRow"),
             'adjustmentAmount' => '0',
             'memo' => '',
-            'accountCode' => $AccountCode,
+            'accountCode' => $accountCode,
         ]);
         $Affected = true;
     }
 
     if (!empty($_POST["AdjAmount$CountRow"]) && (floatval($_POST["AdjAmount$CountRow"] ?? null)) != 0) {
-        if (trimPost('type_name') == 'insurance') {
-            $AdjustString = "Ins adjust Ins" . trimPost("HiddenIns$CountRow");
-            $AccountCode = "IA";
-        } elseif (trimPost('type_name') == 'patient') {
-            $AdjustString = "Pt adjust";
-            $AccountCode = "PA";
-        }
-
+        $adjustmentAccountCode = paymentDistributionAccountCode($paymentType, $payerType, true);
+        $adjustmentMemo = $paymentType === 'insurance' ? "Ins adjust Ins" . $payerType : "Pt adjust";
         $r->recordActivity([
             'patientId' => trimPost('hidden_patient_code'),
             'encounterId' => trimPost("HiddenEncounter$CountRow"),
@@ -121,8 +124,8 @@ function DistributionInsert(int $CountRow, $created_time, $user_id): void
             'sessionId' => trimPost('payment_id'),
             'payAmount' => '0',
             'adjustmentAmount' => trimPost("AdjAmount$CountRow"),
-            'memo' => $AdjustString,
-            'accountCode' => $AccountCode,
+            'memo' => $adjustmentMemo,
+            'accountCode' => $adjustmentAccountCode,
         ]);
         $Affected = true;
     }

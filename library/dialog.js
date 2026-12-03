@@ -718,7 +718,8 @@ function dlgopen(url, winname, width, height, forceNewWindow, title, opts) {
             // events chain.
             dlgContainer.on('show.bs.modal', function () {
                 if (opts.allowResize || opts.allowDrag) {
-                    initDragResize(where.document, where.document);
+                    // Initialize Interact in the window that owns the modal document.
+                    where.initDragResize(where.document, where.document);
                 }
 
                 if (opts.resolvePromiseOn === 'show') {

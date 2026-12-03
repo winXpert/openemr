@@ -538,6 +538,25 @@ function csv_clear_tmpdir(): bool
         return false;
     }
 
+    $removeTmpFile = static function (string $path): bool {
+        if (!is_file($path)) {
+            return true;
+        }
+
+        if (DIRECTORY_SEPARATOR === '\\' && !@chmod($path, 0600)) {
+            csv_edihist_log('csv_clear_tmpdir: unable to clear read-only attribute from temporary file');
+            return false;
+        }
+
+        if (!@unlink($path)) {
+            csv_edihist_log('csv_clear_tmpdir: unable to remove temporary file');
+            return false;
+        }
+
+        return true;
+    };
+
+    $cleanupOk = true;
     $tmp_files = scandir($tmpdir);
     if (count($tmp_files) > 2) {
         foreach ($tmp_files as $tmpf) {
@@ -545,18 +564,21 @@ function csv_clear_tmpdir(): bool
                 // can't delete . and ..
                 continue;
             } elseif (is_file($tmpdir . DS . $tmpf)) {
-                unlink($tmpdir . DS . $tmpf);
+                $cleanupOk = $removeTmpFile($tmpdir . DS . $tmpf) && $cleanupOk;
             } elseif (is_dir($tmpdir . DS . $tmpf)) {
                 $tdir_ar = scandir($tmpdir . DS . $tmpf);
                 foreach ($tdir_ar as $tfn) {
                     if ($tfn == "." || $tfn == "..") {
                         continue;
                     } elseif (is_file($tmpdir . DS . $tmpf . DS . $tfn)) {
-                        unlink($tmpdir . DS . $tmpf . DS . $tfn);
+                        $cleanupOk = $removeTmpFile($tmpdir . DS . $tmpf . DS . $tfn) && $cleanupOk;
                     }
                 }
 
-                rmdir($tmpdir . DS . $tmpf);
+                if (!@rmdir($tmpdir . DS . $tmpf)) {
+                    csv_edihist_log('csv_clear_tmpdir: unable to remove temporary subdirectory');
+                    $cleanupOk = false;
+                }
             }
         }
     }
@@ -566,7 +588,7 @@ function csv_clear_tmpdir(): bool
         csv_edihist_log('tmp dir contents remain in ... /documents/edi/history/tmp');
         return false;
     } else {
-        return true;
+        return $cleanupOk;
     }
 }
 

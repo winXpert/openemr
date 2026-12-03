@@ -651,8 +651,9 @@ function eob_process_era_callback(array &$out): void
             // must be 25 characters or less in order to fit on patient statements.
             /** @var array<string, mixed> $adj */
             foreach ($svc['adj'] as $adj) {
-                $description = ($adj['reason_code'] ?? '') . ': ' .
-                    BillingUtilities::CLAIM_ADJUSTMENT_REASON_CODES[$adj['reason_code'] ?? ''];
+                $reasonCode = (string)($adj['reason_code'] ?? '');
+                $description = $reasonCode . ': ' .
+                    (BillingUtilities::CLAIM_ADJUSTMENT_REASON_CODES[$reasonCode] ?? $reasonCode);
                 $isContractualWriteoff = $adj['group_code'] === 'CO'
                     && in_array($adj['reason_code'], ['45', '59'], true);
                 if ($adj['group_code'] === 'PR' || !$primary) {

@@ -32,6 +32,7 @@ class EDI270Test extends TestCase
             'mname' => 'Q',
             'dob' => '19800115',
             'sex' => 'Male',
+            'providerID' => '7',
             'pid' => '42',
             'pubpid' => '42',
             'policy_number' => 'POL123456',
@@ -48,6 +49,7 @@ class EDI270Test extends TestCase
         ];
 
         $this->X12info = [
+            'id' => '1',
             'x12_sender_id' => 'SENDER01',
             'x12_receiver_id' => 'RECEIVER01',
             'x12_isa05' => 'ZZ',
@@ -56,6 +58,37 @@ class EDI270Test extends TestCase
             'x12_isa15' => 'T',
             'x12_dtp03' => 'A',
         ];
+    }
+
+    public function testValidate270RowsAcceptsCompleteBatchData(): void
+    {
+        $this->assertSame([], EDI270::validate270Rows([$this->row], $this->X12info));
+    }
+
+    public function testMimeParseProvidesSafeDefaultsWhenBoundaryIsMissing(): void
+    {
+        $this->assertSame(
+            ['ErrorCode' => '', 'ErrorMessage' => '', 'Payload' => ''],
+            EDI270::mimeParse('not a multipart body', 'text/plain')
+        );
+    }
+
+    public function testMimeParseReadsMultipartResponseFields(): void
+    {
+        $body = "--edi-boundary\r\n"
+            . "Content-Disposition: form-data; name=\"ErrorCode\"\r\n\r\nSuccess\r\n"
+            . "--edi-boundary\r\n"
+            . "Content-Disposition: form-data; name=\"Payload\"\r\n\r\nST*271*000000003~\r\n"
+            . "--edi-boundary--\r\n";
+
+        $this->assertSame(
+            [
+                'ErrorCode' => 'Success',
+                'ErrorMessage' => '',
+                'Payload' => 'ST*271*000000003~',
+            ],
+            EDI270::mimeParse($body, 'multipart/form-data; boundary="edi-boundary"')
+        );
     }
 
     /**
@@ -183,6 +216,24 @@ class EDI270Test extends TestCase
         $this->assertSame('F', $fields[3]);
     }
 
+    public function testCreateDMGHandlesMissingSexWithoutWarning(): void
+    {
+        unset($this->row['sex']);
+        set_error_handler(static function ($severity, $message, $file, $line): never {
+            throw new \ErrorException($message, 0, $severity, $file, $line);
+        });
+
+        try {
+            $fields = $this->assertAndParseSegment(
+                EDI270::createDMG($this->row, $this->X12info, $this->segTer, $this->compEleSep)
+            );
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertSame('', $fields[3]);
+    }
+
     public function testCreateDTPWithQual102UsesInsEffectiveDate(): void
     {
         $fields = $this->assertAndParseSegment(
@@ -253,6 +304,29 @@ class EDI270Test extends TestCase
         $this->assertSame('IEA*1*000000001~', $result);
     }
 
+    public function testEnvelopeTrailersUseMatchingControlNumbersWhenProvided(): void
+    {
+        $groupControlNumber = '12345';
+        $interchangeControlNumber = '000012345';
+
+        $isa = EDI270::createISA($this->row, $this->X12info, $this->segTer, $this->compEleSep, $interchangeControlNumber);
+        $isaFields = $this->assertAndParseSegment($isa);
+        $gsFields = $this->assertAndParseSegment(
+            EDI270::createGS($this->row, $this->X12info, $this->segTer, $this->compEleSep, $groupControlNumber)
+        );
+        $this->assertSame(106, strlen($isa));
+        $this->assertSame(
+            'GE*1*' . $groupControlNumber . '~',
+            EDI270::createGE($this->row, $this->X12info, $this->segTer, $this->compEleSep, $groupControlNumber)
+        );
+        $this->assertSame(
+            'IEA*1*' . $interchangeControlNumber . '~',
+            EDI270::createIEA($this->row, $this->X12info, $this->segTer, $this->compEleSep, $interchangeControlNumber)
+        );
+        $this->assertSame($interchangeControlNumber, $isaFields[13]);
+        $this->assertSame($groupControlNumber, $gsFields[6]);
+    }
+
     public function testTranslateRelationshipSpouse(): void
     {
         $this->assertSame('01', EDI270::translateRelationship('spouse'));
@@ -268,5 +342,33 @@ class EDI270Test extends TestCase
         $this->assertSame('S', EDI270::translateRelationship('self'));
         $this->assertSame('S', EDI270::translateRelationship('other'));
         $this->assertSame('S', EDI270::translateRelationship(''));
+    }
+
+    public function testParseEdi271AcceptsMissingOptionalBenefitElements(): void
+    {
+        $globals = \OpenEMR\Core\OEGlobalsBag::getInstance();
+        $originalFilePath = $globals->get('edi_271_file_path');
+        $originalLogSetting = $globals->get('disable_eligibility_log');
+        $globals->set('edi_271_file_path', sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'edi-271-parser-test-');
+        $globals->set('disable_eligibility_log', true);
+
+        set_error_handler(static function ($severity, $message, $file, $line): never {
+            throw new \ErrorException($message, 0, $severity, $file, $line);
+        });
+
+        try {
+            $result = EDI270::parseEdi271(
+                'ISA*00*          *00*          *ZZ*SENDER          *ZZ*RECEIVER        *260101*1200*^*00501*000000001*0*T*:~'
+                . 'GS*HB*SENDER*RECEIVER*20260101*1200*1*X*005010X279A1~'
+                . 'ST*271*0001~BHT*0022*11*ELIG18040~HL*1**20*1~'
+                . 'EB*1**30**SYNTHETIC TEST PLAN~'
+            );
+        } finally {
+            restore_error_handler();
+            $globals->set('edi_271_file_path', $originalFilePath);
+            $globals->set('disable_eligibility_log', $originalLogSetting);
+        }
+
+        $this->assertSame('', $result);
     }
 }

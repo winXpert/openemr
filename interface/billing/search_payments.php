@@ -33,7 +33,10 @@ require_once($srcDir . '/options.inc.php');
 
 $ResultSearch = null;
 $PaymentDateString = '';
-$StringSessionId = '';
+$PaymentPageSize = 100;
+$CurrentPaymentPage = 1;
+$TotalPaymentResults = 0;
+$TotalPaymentPages = 1;
 
 if (!AclMain::aclCheckCore('acct', 'bill', '', 'write') && !AclMain::aclCheckCore('acct', 'eob', '', 'write')) {
     AccessDeniedHelper::denyWithTemplate("ACL check failed for acct/bill or acct/eob: Search Payment", xl("Search Payment"));
@@ -73,6 +76,9 @@ if (isset($_POST["mode"])) {
 //Search section.
 //===============================================================================
     if ($_POST["mode"] == "SearchPayment") {
+    $pageInput = $_POST['page'] ?? 1;
+    $requestedPage = is_scalar($pageInput) ? filter_var((string) $pageInput, FILTER_VALIDATE_INT) : false;
+    $CurrentPaymentPage = is_int($requestedPage) && $requestedPage > 0 ? $requestedPage : 1;
         $FromDate = isset($_POST['FromDate']) ? trim((string) $_POST['FromDate']) : '';
         $ToDate = isset($_POST['ToDate']) ? trim((string) $_POST['ToDate']) : '';
         $PaymentMethod = isset($_POST['payment_method']) ? trim((string) $_POST['payment_method']) : '';
@@ -84,7 +90,7 @@ if (isset($_POST["mode"])) {
         $PaymentStatus = isset($_POST['PaymentStatus']) ? trim((string) $_POST['PaymentStatus']) : '';
         $PaymentSortBy = isset($_POST['PaymentSortBy']) ? trim((string) $_POST['PaymentSortBy']) : '';
         $PaymentDate = isset($_POST['payment_date']) ? trim((string) $_POST['payment_date']) : '';
-        $QueryString = "Select * from  ar_session where  ";
+        $QueryString = "FROM ar_session WHERE ";
         $And = '';
 
         $sqlBindArray = [];
@@ -177,27 +183,15 @@ if (isset($_POST["mode"])) {
         }
 
         if ($PaymentStatus != '') {
-            $QsString = "select ar_session.session_id, pay_total, global_amount, sum(pay_amount) sum_pay_amount " .
-                "from ar_session,ar_activity WHERE " .
-                "ar_activity.deleted IS NULL AND ar_session.session_id = ar_activity.session_id " .
-                "group by ar_activity.session_id, ar_session.session_id " .
-                "having pay_total - global_amount - sum_pay_amount = 0 or pay_total = 0";
-            $rs = sqlStatement($QsString);
-            while ($rowrs = sqlFetchArray($rs)) {
-                $StringSessionId .= $rowrs['session_id'] . ',';
-            }
-
-            $QsString = "select ar_session.session_id from ar_session	where pay_total=0";
-            $rs = sqlStatement($QsString);
-            while ($rowrs = sqlFetchArray($rs)) {
-                $StringSessionId .= $rowrs['session_id'] . ',';
-            }
-
-            $StringSessionId = substr($StringSessionId, 0, -1);
+            $AppliedAmountSubquery = "(SELECT COALESCE(SUM(pay_amount), 0) FROM ar_activity " .
+                "WHERE ar_activity.session_id = ar_session.session_id " .
+                "AND (ar_activity.deleted IS NULL OR ar_activity.deleted = 0))";
             if ($PaymentStatus == 'fully_paid') {
-                $QueryString .= " $And session_id in(" . add_escape_custom($StringSessionId) . ") ";
+                $QueryString .= " $And (pay_total = 0 OR pay_total - global_amount - " .
+                    $AppliedAmountSubquery . " = 0)";
             } elseif ($PaymentStatus == 'unapplied') {
-                $QueryString .= " $And session_id not in(" . add_escape_custom($StringSessionId) . ") ";
+                $QueryString .= " $And pay_total != 0 AND pay_total - global_amount - " .
+                    $AppliedAmountSubquery . " != 0";
             }
 
             $And = ' and ';
@@ -206,16 +200,29 @@ if (isset($_POST["mode"])) {
         if ($PaymentSortBy != '') {
             $SortFieldOld = isset($_POST['SortFieldOld']) ? trim((string) $_POST['SortFieldOld']) : '';
             $Sort = isset($_POST['Sort']) ? trim((string) $_POST['Sort']) : '';
-            if ($SortFieldOld == $PaymentSortBy) {
+            if ($SortFieldOld == $PaymentSortBy && ($_POST['page_action'] ?? '') === 'search') {
                 $Sort = $Sort == 'DESC' || $Sort == '' ? 'ASC' : 'DESC';
+            } elseif ($SortFieldOld == $PaymentSortBy) {
+                $Sort = $Sort ?: 'ASC';
             } else {
                 $Sort = 'ASC';
             }
 
-            $QueryString .= " order by " . escape_sql_column_name($PaymentSortBy, ['ar_session']) . " " . escape_sort_order($Sort);
+            $OrderBy = " ORDER BY " . escape_sql_column_name($PaymentSortBy, ['ar_session']) . " " . escape_sort_order($Sort);
+            $OrderBy .= ", ar_session.session_id ASC";
+        } else {
+            $OrderBy = " ORDER BY ar_session.session_id ASC";
         }
 
-        $ResultSearch = sqlStatement($QueryString, $sqlBindArray);
+        $countRow = sqlQuery("SELECT COUNT(*) AS total_results " . $QueryString, $sqlBindArray);
+        $TotalPaymentResults = (int) ($countRow['total_results'] ?? 0);
+        $TotalPaymentPages = max(1, (int) ceil($TotalPaymentResults / $PaymentPageSize));
+        $CurrentPaymentPage = min($CurrentPaymentPage, $TotalPaymentPages);
+        $offset = ($CurrentPaymentPage - 1) * $PaymentPageSize;
+        $ResultSearch = sqlStatement(
+            "SELECT * " . $QueryString . $OrderBy . " LIMIT " . $PaymentPageSize . " OFFSET " . $offset,
+            $sqlBindArray
+        );
     }
 }
 
@@ -233,7 +240,7 @@ if (isset($_POST["mode"])) {
 <script>
     function refreshSearch() {
         top.restoreSession();
-        SearchPayment();
+        GoToPaymentPage(document.getElementById('page').value);
     }
 
     $(function () {
@@ -248,6 +255,7 @@ if (isset($_POST["mode"])) {
                 buttons: [
                     {text: <?php echo xlj('Close'); ?>, close: true, style: 'default btn-sm'}
                 ],
+                allowResize: false,
                 sizeHeight: '',
                 onClosed: 'refreshSearch',
                 type: 'iframe',
@@ -281,15 +289,33 @@ if (isset($_POST["mode"])) {
         }
         top.restoreSession();
         document.getElementById('mode').value = 'SearchPayment';
+        document.getElementById('page').value = '1';
+        document.getElementById('page_action').value = 'search';
+        showPaymentSearchLoader();
         document.forms[0].submit();
+    }
+
+    function GoToPaymentPage(page) {
+        top.restoreSession();
+        document.getElementById('page').value = page;
+        document.getElementById('page_action').value = 'paginate';
+        document.getElementById('mode').value = 'SearchPayment';
+        showPaymentSearchLoader();
+        document.forms[0].submit();
+    }
+
+    function showPaymentSearchLoader() {
+        document.getElementById('payment-search-loading').hidden = false;
     }
 
     function DeletePayments(DeleteId) {
         // Confirms deletion of payment and all its distribution.
         if (confirm(<?php echo xlj('Would you like to Delete Payments?'); ?>)) {
             document.getElementById('mode').value = 'DeletePayments';
+            document.getElementById('page_action').value = 'delete';
             document.getElementById('DeletePaymentId').value = DeleteId;
             top.restoreSession();
+            showPaymentSearchLoader();
             document.forms[0].submit();
         } else
             return false;
@@ -331,6 +357,30 @@ if (isset($_POST["mode"])) {
     background-color: #FBFDD0;
     border: 1px solid var(--gray);
     padding: 10px;
+}
+
+.payment-search-loading {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.7);
+}
+
+.payment-search-loading[hidden] {
+    display: none;
+}
+
+.payment-search-loading-panel {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 18px 24px;
+    border-radius: 4px;
+    background: #fff;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.2);
 }
 
 @media (min-width: 992px) {
@@ -565,7 +615,7 @@ $oemr_ui = new OemrUI($arrOeUiSettings);
                                                 $global_amount = $row['global_amount'];
                                                 $rs = sqlStatement(
                                                     "select sum(pay_amount) sum_pay_amount from ar_activity where " .
-                                                    "deleted IS NULL AND session_id = ?",
+                                                    "(deleted IS NULL OR deleted = 0) AND session_id = ?",
                                                     [$RowSearch['session_id']]
                                                 );
                                                 $row = sqlFetchArray($rs);
@@ -593,11 +643,32 @@ $oemr_ui = new OemrUI($arrOeUiSettings);
                             </table>
                         </div><!--End of table-responsive div-->
                         <?php
+                        $firstResult = $TotalPaymentResults > 0 ? $offset + 1 : 0;
+                        $lastResult = min($offset + $PaymentPageSize, $TotalPaymentResults);
+                        ?>
+                        <div class="my-3">
+                            <p class="text-muted small" role="status"><?php
+                                echo text(sprintf(
+                                    xl('Showing %1$s to %2$s of %3$s payments'),
+                                    number_format($firstResult),
+                                    number_format($lastResult),
+                                    number_format($TotalPaymentResults)
+                                ));
+                            ?></p>
+                            <nav class="d-flex align-items-center justify-content-between" aria-label="<?php echo xla('Payment search pagination'); ?>">
+                                <button type="button" class="btn btn-secondary" onclick="GoToPaymentPage(<?php echo attr($CurrentPaymentPage - 1); ?>)"<?php echo $CurrentPaymentPage <= 1 ? ' disabled' : ''; ?>><?php echo xlt('Previous'); ?></button>
+                                <span class="mx-2"><?php echo xlt('Page'); ?> <?php echo text($CurrentPaymentPage); ?> <?php echo xlt('of'); ?> <?php echo text($TotalPaymentPages); ?></span>
+                                <button type="button" class="btn btn-secondary" onclick="GoToPaymentPage(<?php echo attr($CurrentPaymentPage + 1); ?>)"<?php echo $CurrentPaymentPage >= $TotalPaymentPages ? ' disabled' : ''; ?>><?php echo xlt('Next'); ?></button>
+                            </nav>
+                        </div>
+                        <?php
                     }// End of if ($_POST["mode"] == "SearchPayment")
                     ?>
                     <div class="row">
                         <input id='mode' name='mode' type='hidden' value='' />
                         <input id='ajax_mode' name='ajax_mode' type='hidden' value='' />
+                        <input id='page' name='page' type='hidden' value='<?php echo attr($CurrentPaymentPage); ?>' />
+                        <input id='page_action' name='page_action' type='hidden' value='' />
                         <input id="hidden_type_code" name="hidden_type_code" type="hidden" value="<?php echo attr($_POST['hidden_type_code'] ?? ''); ?>" />
                         <input id='DeletePaymentId' name='DeletePaymentId' type='hidden' value='' />
                         <input id='SortFieldOld' name='SortFieldOld' type='hidden' value='<?php echo attr($PaymentSortBy ?? ''); ?>' />
@@ -605,6 +676,12 @@ $oemr_ui = new OemrUI($arrOeUiSettings);
                         <input id="after_value" name="after_value" type="hidden" value="<?php echo attr($Message ?? ''); ?>" />
                     </div>
                 </form>
+                <div id="payment-search-loading" class="payment-search-loading" role="status" aria-live="polite" hidden>
+                    <div class="payment-search-loading-panel">
+                        <span class="spinner-border text-primary" aria-hidden="true"></span>
+                        <span><?php echo xlt('Loading payment results...'); ?></span>
+                    </div>
+                </div>
             </div>
         </div>
     </div><!--end of container div-->

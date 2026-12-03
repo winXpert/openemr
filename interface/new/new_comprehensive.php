@@ -46,7 +46,11 @@ $TOPCPR = empty($grparr['']['grp_columns']) ? 4 : $grparr['']['grp_columns'];
 
 $session = SessionWrapperFactory::getInstance()->getActiveSession();
 
-$fres = getLayoutRes($SHORT_FORM);
+$layoutRows = [];
+$layoutResult = getLayoutRes($SHORT_FORM);
+while ($layoutRow = sqlFetchArray($layoutResult)) {
+    $layoutRows[] = $layoutRow;
+}
 ?>
 <!DOCTYPE html>
 <html>
@@ -308,9 +312,7 @@ function searchme() {
  var url = '../main/finder/patient_select.php?popup=1&csrf_token_form=<?php echo CsrfUtils::collectCsrfToken(session: $session); ?>';
 
 <?php
-$lres = getLayoutRes($SHORT_FORM);
-
-while ($lrow = sqlFetchArray($lres)) {
+foreach ($layoutRows as $lrow) {
     $field_id = (string) $lrow['field_id'];
     if (str_starts_with($field_id, 'em_')) {
         continue;
@@ -422,7 +424,7 @@ $constraints = LBF_Validation::generate_validate_constraints("DEM");
                     $group_seq     = 0; // this gives the DIV blocks unique IDs
                     $condition_str = '';
 
-                    while ($frow = sqlFetchArray($fres)) {
+                    foreach ($layoutRows as $frow) {
                         $this_group = $frow['group_id'];
                         $titlecols  = $frow['titlecols'];
                         $datacols   = $frow['datacols'];
@@ -773,6 +775,7 @@ $constraints = LBF_Validation::generate_validate_constraints("DEM");
                         </button>
                     <?php } ?>
                     <button type="button" class="btn btn-primary btn-save" name='create' id="create" value="<?php echo xla('Create New Patient'); ?>">
+                        <span class="create-patient-spinner fa fa-spinner fa-spin mr-1" aria-hidden="true" style="display: none;"></span>
                         <?php echo xlt('Create New Patient'); ?>
                     </button>
                 </div>
@@ -822,7 +825,9 @@ $(function () {
     <?php } ?>
 
     $('#search').click(function() { searchme(); });
-    $('#create').click(function(e) { check(e); });
+    $('#create').click(function(e) {
+        check(e);
+    });
 
     var check = function(e) {
         var f = document.forms[0];
@@ -833,6 +838,7 @@ $(function () {
             var valid = validate(f);
         <?php }?>
         if (valid) {
+            setCreatePatientLoading(true);
             if (force_submit) {
                 // In this case dups were shown already and Save should just save.
                 top.restoreSession();
@@ -885,13 +891,14 @@ $(function () {
             url+="&close";
         }
         dlgopen(url, '_blank', 875, 500);
+        } else {
+            setCreatePatientLoading(false);
         } // end function
     } // end function
 
 // Set onclick/onfocus handlers for toggling background color.
 <?php
-$lres = getLayoutRes($SHORT_FORM);
-while ($lrow = sqlFetchArray($lres)) {
+foreach ($layoutRows as $lrow) {
     $field_id = (string) $lrow['field_id'];
     if (str_starts_with($field_id, 'em_')) {
         continue;
@@ -979,10 +986,20 @@ while ($lrow = sqlFetchArray($lres)) {
 
 }); // end document.ready
 
+function setCreatePatientLoading(loading) {
+    var button = $('#create');
+    button.prop('disabled', loading);
+    button.find('.create-patient-spinner').toggle(loading);
+}
+
 // callback for new patient save confirm from new_search_popup.php
 // note that dlgclose() callbacks mostly need to init outside dom.
 function srcConfirmSave() {
     document.forms[0].submit();
+}
+
+function srcCancelSave() {
+    setCreatePatientLoading(false);
 }
 
 </script>
