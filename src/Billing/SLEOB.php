@@ -94,7 +94,8 @@ class SLEOB
             "payer_id,user_id,closed,reference,check_date,pay_total,post_to_date,deposit_date,patient_id,payment_type,adjustment_code,payment_method " .
             ") VALUES (?, ?, 0, ?, ?, ?, ? ,?, 0, 'insurance', 'insurance_payment', 'electronic')";
         if ($debug) {
-            echo text($query) . "<br />\n";
+            //echo text($query) . "<br />\n";
+            return 0;
         } else {
             $session = SessionWrapperFactory::getInstance()->getActiveSession();
             $sessionId = sqlInsert($query, [$payer_id, $session->get('authUserID'), 'ePay - ' . $check_number, $check_date, $pay_total, $post_to_date, $deposit_date]);
