@@ -1682,6 +1682,18 @@
                         ]
                     },
                     {
+                        "label": "FQHC Denials",
+                        "menu_id": "rep0",
+                        "target": "rep",
+                        "url": "/interface/reports/fqhc_denials_viewer.php",
+                        "children": [],
+                        "requirement": 0,
+                        "acl_req": [
+                            "acct",
+                            "rep_a"
+                        ]
+                    },
+                    {
                         "label": "Pat Ledger",
                         "menu_id": "rep0",
                         "target": "rep",
